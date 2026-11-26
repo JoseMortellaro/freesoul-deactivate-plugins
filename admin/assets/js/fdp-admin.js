@@ -635,20 +635,24 @@ jQuery(document).ready(function(e) {
         !1
     }),
     e("#fdp-select-all-single-post").on("click", function(s) {
-        window.fdp_bulk_selection = !0,
+        window.fdp_bulk_selection = !0;
+        var t = e("#eos-dp-setts").hasClass("fdp-opposite-activation");
         e(".eos-dp-td-chk-wrp input").each(function() {
-            var s = e(this);
-            s.attr("checked", !1).trigger("click"),
-            s.closest("td").addClass("eos-dp-active")
+            var s = e(this)
+              , o = s.closest("td");
+            s.prop("checked", !1),
+            t ? o.removeClass("eos-dp-active").addClass("d") : o.addClass("eos-dp-active").removeClass("d")
         }),
         window.fdp_bulk_selection = !1
     }),
     e("#fdp-unselect-all-single-post").on("click", function(s) {
-        window.fdp_bulk_selection = !0,
+        window.fdp_bulk_selection = !0;
+        var t = e("#eos-dp-setts").hasClass("fdp-opposite-activation");
         e(".eos-dp-td-chk-wrp input").each(function() {
-            var s = e(this);
-            s.attr("checked", !0).trigger("click"),
-            s.closest("td").removeClass("eos-dp-active")
+            var s = e(this)
+              , o = s.closest("td");
+            s.prop("checked", !0),
+            t ? o.addClass("eos-dp-active").removeClass("d") : o.removeClass("eos-dp-active").addClass("d")
         }),
         window.fdp_bulk_selection = !1
     }),
@@ -1121,8 +1125,9 @@ jQuery(document).ready(function(e) {
     e(".eos-dp-save-eos_dp_firing_order").on("click", function() {
         e(".eos-dp-opts-msg").addClass("eos-hidden");
         var s = [];
-        return e(".eos-dp-plugin.ui-sortable-handle").each(function() {
-            s.push(e(this).attr("data-path"))
+        return e(".eos-dp-firing-order .eos-dp-plugin[data-path]").each(function() {
+            var path = e(this).attr("data-path");
+            path && s.push(path)
         }),
         eos_dp_send_ajax(e(this), {
             nonce: e("#eos_dp_firing_order_setts").val(),
@@ -1363,7 +1368,8 @@ jQuery(document).ready(function(e) {
     e(".eos-dp-firing-order").sortable({
         axis: "y",
         containment: "parent",
-        items: ".eos-dp-plugin"
+        items: ".eos-dp-plugin:not(.eos-dp-not-touchable)",
+        cancel: ".eos-dp-not-touchable"
     }),
     e(".eos-ui-sortable").disableSelection()),
     e("#fdp-create-plugin").on("click", function() {
