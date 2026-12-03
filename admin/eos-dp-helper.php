@@ -1227,6 +1227,39 @@ function eos_dp_get_current_page_url() {
 	return false;
 }
 
+/**
+ * Whether a URL targets this site (home or site host), for preview/SSRF hardening.
+ *
+ * Relative paths (no host) are treated as same-site. Only http/https are allowed.
+ *
+ * @param string $url URL to validate.
+ * @return bool
+ */
+function eos_dp_is_same_site_url( $url ) {
+	if ( empty( $url ) || ! is_string( $url ) ) {
+		return false;
+	}
+	$parsed = wp_parse_url( $url );
+	if ( false === $parsed || ! is_array( $parsed ) ) {
+		return false;
+	}
+	if ( ! empty( $parsed['scheme'] ) && ! in_array( strtolower( $parsed['scheme'] ), array( 'http', 'https' ), true ) ) {
+		return false;
+	}
+	if ( empty( $parsed['host'] ) ) {
+		return isset( $parsed['path'] ) && is_string( $parsed['path'] ) && '/' === substr( $parsed['path'], 0, 1 );
+	}
+	$url_host = strtolower( $parsed['host'] );
+	$allowed  = array();
+	foreach ( array( home_url(), site_url() ) as $base ) {
+		$host = wp_parse_url( $base, PHP_URL_HOST );
+		if ( $host ) {
+			$allowed[] = strtolower( $host );
+		}
+	}
+	return in_array( $url_host, array_unique( $allowed ), true );
+}
+
 // User headers.
 function eos_dp_user_headers( $args, $admin = true ) {
 	$cookies = array();
@@ -1236,7 +1269,8 @@ function eos_dp_user_headers( $args, $admin = true ) {
 		}
 	}
 	$headers = false;
-	if ( isset( $_POST['headers'] ) && ! empty( $_POST['headers'] ) ) {
+	// Only privileged users may supply request headers (prevents header injection via AJAX).
+	if ( current_user_can( 'activate_plugins' ) && isset( $_POST['headers'] ) && ! empty( $_POST['headers'] ) ) {
 		$headers = json_decode( sanitize_text_field( stripslashes( wp_unslash( $_POST['headers'] ) ) ), true ); //@codingStandardsIgnoreLine.
 		// Sanitization applied after stripslashes.
 	}

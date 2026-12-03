@@ -44,7 +44,8 @@ function eos_dp_pro_testing_uniqueid() {
 		return $pass;
 	}
 	if ( is_admin() ) {
-		$pass = md5( uniqid( microtime() . wp_rand(), true ) );
+		// mt_rand: this runs before pluggable.php; wp_rand() is not available yet.
+		$pass = md5( uniqid( microtime() . mt_rand(), true ) );
 		set_site_transient( 'eos_dp_pro_unique_id', $pass, 60 * 60 * 24 );
 	}
 	return $pass;

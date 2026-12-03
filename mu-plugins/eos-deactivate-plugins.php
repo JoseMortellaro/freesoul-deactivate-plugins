@@ -2,7 +2,7 @@
 /*
   Plugin Name: freesoul deactivate plugins [fdp]
   Description: mu-plugin automatically installed by freesoul deactivate plugins
-  Version: 2.8.1
+  Version: 2.8.4
   Plugin URI: https://freesoul-deactivate-plugins.com/
   Author: Jose Mortellaro
   Author URI: https://josemortellaro.com/
@@ -43,7 +43,7 @@ if( is_admin() && isset( $_REQUEST['action'] ) && in_array( sanitize_text_field(
 	return;
 }
 
-define( 'EOS_DP_MU_VERSION','2.8.1' );
+define( 'EOS_DP_MU_VERSION','2.8.4' );
 define( 'EOS_DP_MU_PLUGIN_DIR',untrailingslashit( dirname( __FILE__ ) ) );
 
 
@@ -1146,7 +1146,7 @@ function eos_dp_admin_option_active_plugins( $plugins ){
 		add_action( 'wp_loaded',function(){
 			$GLOBALS['eos_dp_wp_loaded'] = isset( $_SERVER['REQUEST_TIME_FLOAT'] ) ? round( microtime( true ) - (float) wp_unslash( $_SERVER['REQUEST_TIME_FLOAT'] ), 2 ) : 0;
 		} );
-		$GLOBALS['eos_dp_all_plugins'] = array_filter( $all_plugins );
+		$GLOBALS['eos_dp_all_plugins'] = eos_dp_existing_plugin_paths( $all_plugins );
 		register_shutdown_function( 'eos_dp_display_usage' );
 		if( isset( $_REQUEST['eos_dp_debug'] ) ){
 			if( 'no_error' === $_REQUEST['eos_dp_debug'] ){
@@ -1230,9 +1230,9 @@ function eos_dp_admin_option_active_plugins( $plugins ){
 		if( $post_type ){
 			$admin_page = sanitize_key( 'single_'.$post_type );
 		}
-		add_action( 'muplugins_loaded',function() {
-			eos_dp_filter_active_plugins( 'eos_dp_back_untouchables',9999999,1 );
-		} );
+		// Register immediately: this runs inside the muplugins_loaded active_plugins
+		// filter, so add_action( 'muplugins_loaded' ) would never fire.
+		eos_dp_filter_active_plugins( 'eos_dp_back_untouchables',9999999,1 );
 	}
 	if( isset( $_GET['page'] ) || isset( $admin_plugins[$admin_page] ) || isset( $admin_plugins[$base_url] ) ){
 		if( isset( $_GET['page'] ) && isset( $admin_plugins[ sanitize_text_field( wp_unslash( $_GET['page'] ) ) ] ) ){
@@ -1327,7 +1327,7 @@ function eos_option_active_plugins( $plugins ){
 		}
 	}
 	if( isset( $_REQUEST['eos_dp_preview'] ) ){
-		$GLOBALS['eos_dp_all_plugins'] = $plugins;
+		$GLOBALS['eos_dp_all_plugins'] = eos_dp_existing_plugin_paths( $plugins );
 		if( isset( $_REQUEST['eos_dp_debug'] ) ){
 			if( 'no_error' === $_REQUEST['eos_dp_debug'] ){
 				@ini_set( 'display_error',0 );
@@ -1454,6 +1454,33 @@ function eos_dp_mu_deactivate_by_post_requests( $plugins ){
  * @since 1.9.0
  *
  */
+/**
+ * Keep only plugin paths whose main file still exists on disk.
+ *
+ * @param array $plugins Plugin paths relative to WP_PLUGIN_DIR.
+ * @return array
+ * @since 2.8.1
+ */
+function eos_dp_existing_plugin_paths( $plugins ) {
+	if ( ! is_array( $plugins ) ) {
+		return array();
+	}
+	$plugin_dir = defined( 'WP_PLUGIN_DIR' ) ? WP_PLUGIN_DIR : ( defined( 'ABSPATH' ) ? ABSPATH . 'wp-content/plugins' : '' );
+	if ( '' === $plugin_dir ) {
+		return array_values( array_filter( $plugins ) );
+	}
+	$existing = array();
+	foreach ( $plugins as $plugin ) {
+		if ( ! is_string( $plugin ) || '' === $plugin || false === strpos( $plugin, '/' ) ) {
+			continue;
+		}
+		if ( file_exists( $plugin_dir . '/' . $plugin ) ) {
+			$existing[] = $plugin;
+		}
+	}
+	return $existing;
+}
+
 function eos_dp_filter_paths( $eos_dp_paths,$plugins ){
 	$eos_dp_paths = eos_dp_prevent_disabling_wrong_plugins( $eos_dp_paths );
 	$e = 0;
@@ -1673,12 +1700,12 @@ function eos_dp_display_usage(){
 			$plugins_str .= '[p]'.ucwords( eos_dp_get_plugin_name_by_slug( $plugin ) ).'[pp]';
 		}
 	}
-	if( is_array( $eos_dp_all_plugins ) && array( $eos_dp_paths ) ){
-		$still_enable = array_diff( $eos_dp_all_plugins,$eos_dp_paths );
-		$plugins_str .= '[br][br][p]ACTIVE PLUGINS ('.count( $still_enable ).'):[pp]';
-		foreach( $still_enable as $plugin ){
-			if( false === strpos( $plugin,'freesoul-deactivate-plugins' ) ){
-				$plugins_str .= '[p]'.ucwords( eos_dp_get_plugin_name_by_slug( $plugin ) ).'[pp]';
+	if ( is_array( $eos_dp_all_plugins ) && is_array( $eos_dp_paths ) ) {
+		$still_enable = array_diff( eos_dp_existing_plugin_paths( $eos_dp_all_plugins ), $eos_dp_paths );
+		$plugins_str .= '[br][br][p]ACTIVE PLUGINS (' . count( $still_enable ) . '):[pp]';
+		foreach ( $still_enable as $plugin ) {
+			if ( false === strpos( $plugin, 'freesoul-deactivate-plugins' ) ) {
+				$plugins_str .= '[p]' . ucwords( eos_dp_get_plugin_name_by_slug( $plugin ) ) . '[pp]';
 			}
 		}
 		$plugins_str .= '[br]';

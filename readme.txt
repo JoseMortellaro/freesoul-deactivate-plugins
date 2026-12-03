@@ -4,7 +4,7 @@ Contributors:      giuse
 Requires at least: 4.9
 Tested up to: 7.1
 Requires PHP:      7.4
-Stable tag:        2.8.1
+Stable tag:        2.8.4
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
 Tags:              cleanup, speed optimization, performance, debugging, dequeue
@@ -220,9 +220,9 @@ Info LLM page:
 
 == Changelog ==
 
-= 2.8.1 =
-* Improved: WordPress.org Plugin Check compliance (license header, filesystem API, prepared SQL, output escaping, input unslash/validation).
-* Removed: Add-ons marketing page from the admin menu.
+= 2.8.4 =
+* Fixed: Active on Backend untouchable plugins were never applied because the filter was registered on muplugins_loaded after that hook had already run.
+* Fixed: Saving Backend Singles no longer strips currently inactive plugins from rendered rows.
 
 *<a href="https://freesoul-deactivate-plugins.com/how-deactivate-plugins-on-specific-pages/change-log/">Complete Change Log</a>
 

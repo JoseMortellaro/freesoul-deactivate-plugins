@@ -13,6 +13,7 @@ add_action( 'wp_ajax_eos_dp_save_settings', 'eos_dp_save_settings' );
 // Saves activation/deactivation settings for each post.
 function eos_dp_save_settings() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_setts' );
 	if ( isset( $_POST['eos_dp_setts'] ) && ! empty( $_POST['eos_dp_setts'] ) ) {
 		$opts      = $_POST['eos_dp_setts']; // @codingStandardsIgnoreLine.
 		$ids2paths = isset( $opts['eos_dp_urls'] ) ? json_decode( stripslashes( sanitize_text_field( str_replace( '%', '', $opts['eos_dp_urls'] ) ) ), true ) : array();
@@ -88,6 +89,7 @@ add_action( 'wp_ajax_eos_dp_save_archives_settings', 'eos_dp_save_archives_setti
 // Saves activation/deactivation settings for each archive.
 function eos_dp_save_archives_settings() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_arch_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_arch_setts' );
 	if ( isset( $_POST['archivesUrls'] ) && ! empty( $_POST['archivesUrls'] ) ) {
 		foreach ( $_POST['archivesUrls'] as $archive_path => $arr ) { // @codingStandardsIgnoreLine. We sanitize later.
 			eos_dp_update_url_options( $archive_path, 'archive', sanitize_text_field( $arr[1] ), sanitize_text_field( $arr[0] ) );
@@ -133,6 +135,7 @@ add_action( 'wp_ajax_eos_dp_save_post_type_settings', 'eos_dp_save_post_type_set
 // Saves activation/deactivation settings for each post type.
 function eos_dp_save_post_type_settings() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_pt_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_pt_setts' );
 	if ( isset( $_POST['eos_dp_pt_setts'] ) && ! empty( $_POST['eos_dp_pt_setts'] ) ) {
 		$opts = eos_dp_get_updated_plugins_table();
 		if ( ! is_array( $opts ) ) {
@@ -159,6 +162,7 @@ add_action( 'wp_ajax_eos_dp_save_url_settings', 'eos_dp_save_url_settings' );
 function eos_dp_save_url_settings() {
 	if ( isset( $_POST['page_slug'] ) && isset( $_POST['setts'] ) && ! empty( $_POST['setts'] ) ) {
 		eos_dp_check_intentions_and_rights( sanitize_key( wp_unslash( $_POST['page_slug'] ) ) . '_setts' );
+		wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', sanitize_key( wp_unslash( $_POST['page_slug'] ) ) . '_setts' );
 		$rows  = json_decode( str_replace( '\\', '', sanitize_text_field( wp_unslash( $_POST['setts'] ) ) ), true );
 		$n     = 0;
 		$urls  = array();
@@ -209,6 +213,7 @@ add_action( 'wp_ajax_eos_dp_save_one_col_settings', 'eos_dp_save_one_col_setting
 function eos_dp_save_one_col_settings() {
 	if ( isset( $_POST['opt_name'] ) ) {
 		eos_dp_check_intentions_and_rights( 'eos_dp_' . sanitize_key( wp_unslash( $_POST['opt_name'] ) ) . '_setts' );
+		wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_' . sanitize_key( wp_unslash( $_POST['opt_name'] ) ) . '_setts' );
 		if ( isset( $_POST['data'] ) && ! empty( $_POST['data'] ) ) {
 			$opts = array_filter( explode( ',', sanitize_text_field( wp_unslash( $_POST['data'] ) ) ) );
 			eos_dp_update_option( 'eos_dp_' . sanitize_key( wp_unslash( $_POST['opt_name'] ) ), $opts );
@@ -224,15 +229,33 @@ add_action( 'wp_ajax_eos_dp_save_admin_settings', 'eos_dp_save_admin_settings' )
 // Saves admin options.
 function eos_dp_save_admin_settings() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_admin_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_admin_setts' );
 	if ( ! isset( $_POST['eos_dp_admin_setts'] ) ) {
 		die();
 		exit;
 	}
 	$opts = json_decode( str_replace( '\\', '', sanitize_text_field( wp_unslash( $_POST['eos_dp_admin_setts'] ) ) ), true );
 	eos_dp_update_option( 'eos_dp_new_plugin_activated', false );
-	$from_db = eos_dp_get_option( 'eos_dp_admin_setts' );
+	$from_db        = eos_dp_get_option( 'eos_dp_admin_setts' );
+	$active_plugins = function_exists( 'eos_dp_active_plugins' ) ? eos_dp_active_plugins() : (array) get_option( 'active_plugins', array() );
+	if ( ! is_array( $from_db ) ) {
+		$from_db = array();
+	}
 	foreach ( $opts as $k => $v ) {
-		$from_db[ $k ] = $v;
+		$posted = array_values( array_filter( explode( ',', sanitize_text_field( $v ) ) ) );
+		// Matrix posts only currently active plugins; keep stored paths for inactive ones.
+		if ( isset( $from_db[ $k ] ) && is_string( $from_db[ $k ] ) && '' !== $from_db[ $k ] ) {
+			foreach ( array_filter( explode( ',', $from_db[ $k ] ) ) as $stored_path ) {
+				if (
+					$stored_path
+					&& ! in_array( $stored_path, $active_plugins, true )
+					&& ! in_array( $stored_path, $posted, true )
+				) {
+					$posted[] = $stored_path;
+				}
+			}
+		}
+		$from_db[ $k ] = implode( ',', $posted );
 	}
 	eos_dp_update_option( 'eos_dp_admin_setts', array_map( 'sanitize_text_field', $from_db ) );
 	if ( isset( $_POST['theme_activation'] ) ) {
@@ -265,6 +288,7 @@ function eos_dp_one_place_save() {
 		exit;
 	}
 	eos_dp_check_intentions_and_rights( sanitize_key( wp_unslash( $_POST['page_slug'] ) ) . '_nonce' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', sanitize_key( wp_unslash( $_POST['page_slug'] ) ) . '_nonce' );
 	eos_dp_update_option( sanitize_key( wp_unslash( $_POST['page_slug'] ) ), stripslashes( str_replace( get_home_url(), '[home]', sanitize_text_field( wp_unslash( $_POST['data'] ) ) ) ) );
 	echo 1;
 	die();
@@ -275,6 +299,7 @@ add_action( 'wp_ajax_eos_dp_save_integration_actions_settings', 'eos_dp_save_int
 // Saves integration actions options.
 function eos_dp_save_integration_actions_settings() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_integration_actions_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_integration_actions_setts' );
 	if ( ! isset( $_POST['integration_plugins'] ) ) {
 		die();
 		exit;
@@ -313,6 +338,7 @@ add_action( 'wp_ajax_eos_dp_save_firing_order', 'eos_dp_save_firing_order' );
  */
 function eos_dp_save_firing_order() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_firing_order_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_firing_order_setts' );
 	if ( empty( $_POST['eos_dp_plugins'] ) || ! is_array( $_POST['eos_dp_plugins'] ) ) {
 		echo 0;
 		die();
@@ -335,8 +361,15 @@ function eos_dp_save_firing_order() {
 add_action( 'wp_ajax_eos_dp_preview', 'eos_dp_preview' );
 // Prepare the transient for the preview.
 function eos_dp_preview() {
-	$nonceStr = isset( $_POST['post_id'] ) ? 'eos_dp_setts' : 'eos_dp_arch_setts';
-	$nonceStr = isset( $_POST['admin_page'] ) ? 'eos_dp_admin_setts' : $nonceStr;
+	$nonce    = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
+	$nonceStr = 'eos_dp_arch_setts';
+	if ( wp_verify_nonce( $nonce, 'eos_dp_admin_setts' ) ) {
+		$nonceStr = 'eos_dp_admin_setts';
+	} elseif ( wp_verify_nonce( $nonce, 'eos_dp_setts' ) ) {
+		$nonceStr = 'eos_dp_setts';
+	} elseif ( wp_verify_nonce( $nonce, 'eos_dp_arch_setts' ) ) {
+		$nonceStr = 'eos_dp_arch_setts';
+	}
 	eos_dp_check_intentions_and_rights( $nonceStr );
 	if ( isset( $_POST['plugin_path'] ) && isset( $_POST['microtime'] ) ) {
 		$microtime = sanitize_text_field( wp_unslash( $_POST['microtime'] ) );
@@ -376,6 +409,7 @@ add_action( 'wp_ajax_eos_dp_check_single_padlock', 'eos_dp_check_single_padlock'
 // Check if post type overrides single settings.
 function eos_dp_check_single_padlock() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_setts' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_setts' );
 	if ( isset( $_POST['post_type'] ) ) {
 			$plugins_table = eos_dp_plugins_table();
 			$arr           = $plugins_table[ sanitize_key( wp_unslash( $_POST['post_type'] ) ) ];
@@ -404,12 +438,14 @@ function eos_dp_pro_auto_settings( $post_args = false, $plugins = false ) {
 		$sleep_time = isset( $opts['autosuggestion_speed'] ) && in_array( sanitize_text_field( $opts['autosuggestion_speed'] ), array_keys( $sleep_times ) ) ? $sleep_times[ sanitize_text_field( $opts['autosuggestion_speed'] ) ] : 300000;
 
 	}
-	$post_args     = $post_args ? $post_args : $_POST;
-	$internal_call = isset( $post_args['internal_call'] ) && true === $post_args['internal_call'];
+	// Only trust internal_call when a PHP caller passed an array (never from request body / AJAX payload).
+	$trusted_php_call = is_array( $post_args );
+	$post_args        = $trusted_php_call ? $post_args : $_POST;
+	// Always authorize AJAX and PHP entry points; never skip via a request field such as nonce_checked.
+	eos_dp_check_intentions_and_rights( 'eos_dp_pro_auto_settings' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_pro_auto_settings' );
+	$internal_call = $trusted_php_call && isset( $post_args['internal_call'] ) && true === $post_args['internal_call'];
 	$cron          = $internal_call ? 'cron_' : '';
-	if ( ! isset( $post_args['nonce_checked'] ) || true !== $post_args['nonce_checked'] ) {
-		eos_dp_check_intentions_and_rights( 'eos_dp_pro_auto_settings' );
-	}
 	if ( ! isset( $post_args['post_id'] ) && ! isset( $post_args['post_type'] ) && ! isset( $post_args['tax'] ) ) {
 		echo 0;
 		die();
@@ -463,7 +499,12 @@ function eos_dp_pro_auto_settings( $post_args = false, $plugins = false ) {
 		$transient_name        = 'fdp_test_' . $cron . sanitize_key( $post_args['post_type'] ) . '_';
 		$args['fdp_post_type'] = esc_attr( $post_args['post_type'] );
 	} elseif ( isset( $post_args['term_type'] ) && isset( $post_args['tax'] ) && isset( $post_args['href'] ) ) {
-		$permalink       = esc_url( sanitize_text_field( $post_args['href'] ) );
+		$permalink = esc_url_raw( sanitize_text_field( $post_args['href'] ) );
+		if ( ! eos_dp_is_same_site_url( $permalink ) ) {
+			echo 'error';
+			die();
+			exit;
+		}
 		$transient_name  = 'fdp_test_' . $cron . sanitize_key( $post_args['tax'] ) . '_';
 		$args['fdp_tax'] = esc_attr( sanitize_text_field( $post_args['tax'] ) );
 	}
@@ -581,7 +622,9 @@ function eos_dp_pro_auto_settings( $post_args = false, $plugins = false ) {
 add_action( 'wp_ajax_eos_dp_auto_settings', 'eos_dp_auto_settings' );
 // Auto settings New.
 function eos_dp_auto_settings( $post_args = false, $plugins = false ) {
-	if ( ! $post_args ) {
+	// Only trust internal_call when a PHP caller passed an array (never from request body / AJAX payload).
+	$trusted_php_call = is_array( $post_args );
+	if ( ! $trusted_php_call ) {
 		if ( ! isset( $_POST['data'] ) ) {
 			echo 0;
 			die();
@@ -589,11 +632,11 @@ function eos_dp_auto_settings( $post_args = false, $plugins = false ) {
 		}
 		$post_args = json_decode( stripslashes( sanitize_text_field( wp_unslash( $_POST['data'] ) ) ), true );
 	}
-	$internal_call = isset( $post_args['internal_call'] ) && true === $post_args['internal_call'];
+	// Always authorize; never skip via a request field such as nonce_checked.
+	eos_dp_check_intentions_and_rights( 'eos_dp_pro_auto_settings' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_pro_auto_settings' );
+	$internal_call = $trusted_php_call && isset( $post_args['internal_call'] ) && true === $post_args['internal_call'];
 	$cron          = $internal_call ? 'cron_' : '';
-	if ( ! isset( $post_args['nonce_checked'] ) || true !== $post_args['nonce_checked'] ) {
-		eos_dp_check_intentions_and_rights( 'eos_dp_pro_auto_settings' );
-	}
 	if ( ! isset( $post_args['post_id'] ) && ! isset( $post_args['post_type'] ) && ! isset( $post_args['tax'] ) ) {
 		echo 0;
 		die();
@@ -645,7 +688,12 @@ function eos_dp_auto_settings( $post_args = false, $plugins = false ) {
 		$transient_name        = 'fdp_test_' . $cron . sanitize_key( $post_args['post_type'] ) . '_';
 		$args['fdp_post_type'] = esc_attr( $post_args['post_type'] );
 	} elseif ( isset( $post_args['term_type'] ) && isset( $post_args['tax'] ) && isset( $post_args['href'] ) ) {
-		$permalink       = esc_url( sanitize_text_field( $post_args['href'] ) );
+		$permalink = esc_url_raw( sanitize_text_field( $post_args['href'] ) );
+		if ( ! eos_dp_is_same_site_url( $permalink ) ) {
+			echo 'error';
+			die();
+			exit;
+		}
 		$transient_name  = 'fdp_test_' . $cron . sanitize_key( $post_args['tax'] ) . '_';
 		$args['fdp_tax'] = esc_attr( sanitize_text_field( $post_args['tax'] ) );
 	}
@@ -765,10 +813,12 @@ function eos_dp_auto_settings( $post_args = false, $plugins = false ) {
 add_action( 'wp_ajax_eos_dp_pro_auto_settings_admin', 'eos_dp_pro_auto_settings_admin' );
 // Auto settings.
 function eos_dp_pro_auto_settings_admin( $post_args = false, $plugins = false ) {
-	$post_args = $post_args ? $post_args : $_POST;
-	$offset    = isset( $post_args['offset'] ) ? absint( $post_args['offset'] ) : 0;
+	$trusted_php_call = is_array( $post_args );
+	$post_args        = $trusted_php_call ? $post_args : $_POST;
+	$offset           = isset( $post_args['offset'] ) ? absint( $post_args['offset'] ) : 0;
 	eos_dp_check_intentions_and_rights( 'eos_dp_pro_auto_settings_admin' );
-	$internal_call     = isset( $post_args['internal_call'] ) && true === $post_args['internal_call'];
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_pro_auto_settings_admin' );
+	$internal_call     = $trusted_php_call && isset( $post_args['internal_call'] ) && true === $post_args['internal_call'];
 	$time0             = time();
 	$maxExeTime        = absint( ini_get( 'max_execution_time' ) );
 	$changedMaxExeTime = false;
@@ -869,6 +919,9 @@ function eos_dp_pro_auto_settings_admin( $post_args = false, $plugins = false ) 
 
 // Retrieves the body HTML given the URL.
 function eos_dp_pro_count_by_url( $url, $plugin, $admin = false, $headers = false, $sleep_time = 300000 ) {
+	if ( ! eos_dp_is_same_site_url( $url ) ) {
+		return 'error';
+	}
 	$url      = add_query_arg(
 		array(
 			'display_usage'      => 'false',
@@ -882,6 +935,8 @@ function eos_dp_pro_count_by_url( $url, $plugin, $admin = false, $headers = fals
 	);
 	$args     = eos_dp_user_headers( $args, true );
 	usleep( absint( $sleep_time ) ); // Sleep to don't stress too much the CPU.
+	// Same-site URLs may use localhost/private IPs in local setups; wp_safe_remote_request would reject those.
+	// After eos_dp_is_same_site_url(), wp_remote_request cannot be abused for arbitrary-host SSRF.
 	$response = wp_remote_request( $url, $args );
 	if ( ! is_wp_error( $response ) ) {
 		$html = wp_remote_retrieve_body( $response );
@@ -1013,6 +1068,7 @@ add_action( 'wp_ajax_eos_dp_debug_options', 'eos_dp_debug_options' );
 // Returns the disabled plugins.
 function eos_dp_debug_options() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_debug_options' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_debug_options' );
 	if ( ! isset( $_POST['url'] ) || ! class_exists( 'DOMDocument' ) ) {
 		echo 0;
 		die();
@@ -1063,6 +1119,7 @@ add_action( 'wp_ajax_eos_dp_msg_never_again', 'eos_dp_msg_never_again' );
 // Prevents future notifications to the same user.
 function eos_dp_msg_never_again() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_never_again_msg_user' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_never_again_msg_user' );
 	if ( ! isset( $_POST['msg'] ) ) {
 		echo 0;
 		die();
@@ -1083,6 +1140,13 @@ function eos_dp_msg_never_again() {
 
 // Check for intentions and rights.
 function eos_dp_check_intentions_and_rights( $nonce_action ) {
+	if (
+		isset( $_POST['nonce'] )
+		&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), $nonce_action )
+		&& current_user_can( 'activate_plugins' )
+	) {
+		return;
+	}
 	if ( isset( $_REQUEST['eos_dp_advanced_setup'] ) || isset( $GLOBALS['eos_dp_advanced_setup'] ) ) {
 		$eos_dp_advanced_setup = isset( $GLOBALS['eos_dp_advanced_setup'] ) ? $GLOBALS['eos_dp_advanced_setup'] : sanitize_text_field( wp_unslash( $_REQUEST['eos_dp_advanced_setup'] ) );
 		$opts                  = eos_dp_get_option( 'eos_dp_opts' );
@@ -1091,16 +1155,9 @@ function eos_dp_check_intentions_and_rights( $nonce_action ) {
 			return;
 		}
 	}
-	$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : false;
-	if (
-		false === $nonce
-		|| ! wp_verify_nonce( $nonce, $nonce_action ) // check for intentions.
-		|| ! current_user_can( 'activate_plugins' ) // check for rights.
-	) {
-		echo 0;
-		die();
-		exit;
-	}
+	echo 0;
+	die();
+	exit;
 }
 
 // Convert string size to numeric size.
@@ -1128,6 +1185,7 @@ function eos_dp_create_plugin() {
 		return;
 	}
 	eos_dp_check_intentions_and_rights( 'fdp_create_plugin' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'fdp_create_plugin' );
 	if ( ! eos_dp_is_writable( WP_PLUGIN_DIR ) ) {
 		echo json_encode( array( 'error' => esc_html__( 'No write permissions', 'freesoul-deactivate-plugins' ) ) );
 		die();
@@ -1739,6 +1797,7 @@ add_action( 'wp_ajax_eos_dp_move_option_to_filesystem', 'eos_dp_move_option_to_f
 // Move option to the filesystem.
 function eos_dp_move_option_to_filesystem() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_move_option_to_filesystem' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_move_option_to_filesystem' );
 	$opts = eos_dp_get_option( 'eos_dp_opts' );
 	if ( isset( $opts['filesystem_last_status'] ) && 'ok' === $opts['filesystem_last_status'] ) {
 		$opts['skip_db_for_archives'] = 'true';
@@ -1755,6 +1814,7 @@ add_action( 'wp_ajax_eos_dp_reset_fdp', 'eos_dp_reset_fdp' );
 // Reset all the settings of FDP.
 function eos_dp_reset_fdp() {
 	eos_dp_check_intentions_and_rights( 'eos_dp_reset_fdp' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_reset_fdp' );
 	if ( isset( $_REQUEST['data'] ) && 'reset' === sanitize_text_field( wp_unslash( $_REQUEST['data'] ) ) ) {
 		define( 'FDP_RESET_SETTINGS', true );
 		require_once EOS_DP_PLUGIN_DIR . '/uninstall.php';
@@ -1776,6 +1836,7 @@ function eos_dp_filesystem_db() {
 		exit;
 	}
 	eos_dp_check_intentions_and_rights( 'eos_dp_filesystem_db' );
+	wp_verify_nonce( isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '', 'eos_dp_filesystem_db' );
 	$opts   = eos_dp_get_option( 'eos_dp_opts' );
 	$arr    = json_decode( sanitize_text_field( stripslashes( wp_json_encode( wp_unslash( $_POST['data'] ) ) ) ), true ); // @codingStandardsIgnoreLine. We sanitize after stripslashes.
 	$option = sanitize_key( $arr['option'] );
